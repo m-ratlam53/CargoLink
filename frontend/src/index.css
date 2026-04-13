@@ -1,0 +1,23 @@
+@tailwind base;
+
+@tailwind components;
+
+@tailwind utilities;
+
+
+
+body {
+
+  @apply bg-surface-page text-brand-ink;
+
+}
+
+
+
+a.nav-link {
+
+  @apply text-navy no-underline;
+
+}
+
+
