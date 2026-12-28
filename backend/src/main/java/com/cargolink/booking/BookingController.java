@@ -1,5 +1,6 @@
 package com.cargolink.booking;
 
+import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
@@ -18,13 +19,13 @@ public class BookingController {
 
     @PostMapping("/create")
     @PreAuthorize("hasRole('CUSTOMER')")
-    public ResponseEntity<BookingResponse> createBooking(@RequestBody BookingRequest request) {
+    public ResponseEntity<BookingResponse> createBooking(@Valid @RequestBody BookingRequest request) {
         return ResponseEntity.ok(bookingService.createBooking(request));
     }
 
     @PostMapping("/estimate")
     @PreAuthorize("hasRole('CUSTOMER')")
-    public ResponseEntity<BookingResponse> estimateBooking(@RequestBody BookingRequest request) {
+    public ResponseEntity<BookingResponse> estimateBooking(@Valid @RequestBody BookingRequest request) {
         return ResponseEntity.ok(bookingService.estimateBooking(request));
     }
 

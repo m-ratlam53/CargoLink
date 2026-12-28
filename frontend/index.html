@@ -17,7 +17,11 @@
       crossorigin=""
     />
   </head>
-  <body class="bg-surface-page text-brand-ink antialiased">
+  <body class="antialiased">
+    <script>
+      // Apply the saved theme before first paint to avoid a flash
+      if (localStorage.getItem("cargolink_theme") === "dark") document.documentElement.classList.add("dark");
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>

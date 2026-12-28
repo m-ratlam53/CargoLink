@@ -28,6 +28,54 @@ public class BookingResponse {
     private String customerPhone;
     private String driverPhone;
     private Instant createdAt;
+    private Instant updatedAt;
+    /** Only set in the driver's list of available bookings. */
+    private Double distanceToPickupKm;
+
+    /** Everything both customer and driver may see. Phones are shared once a driver is assigned. */
+    public static BookingResponse from(Booking booking) {
+        BookingResponse resp = new BookingResponse();
+        resp.setId(booking.getId());
+        resp.setPickupAddress(booking.getPickupAddress());
+        resp.setDropAddress(booking.getDropAddress());
+        resp.setPickupLat(booking.getPickupLat());
+        resp.setPickupLng(booking.getPickupLng());
+        resp.setDropLat(booking.getDropLat());
+        resp.setDropLng(booking.getDropLng());
+        resp.setGoodsType(booking.getGoodsType());
+        resp.setWeightKg(booking.getWeightKg());
+        resp.setDistanceKm(booking.getDistanceKm());
+        resp.setPrice(booking.getPrice());
+        resp.setVehicleType(booking.getVehicleType());
+        resp.setBookingType(booking.getBookingType());
+        resp.setStatus(booking.getStatus());
+        resp.setSharedGroupId(booking.getSharedGroupId());
+        resp.setCustomerName(booking.getUser().getName());
+        if (booking.getDriver() != null) {
+            resp.setDriverName(booking.getDriver().getName());
+            resp.setCustomerPhone(booking.getUser().getPhone());
+            resp.setDriverPhone(booking.getDriver().getPhone());
+        }
+        resp.setCreatedAt(booking.getCreatedAt());
+        resp.setUpdatedAt(booking.getUpdatedAt());
+        return resp;
+    }
+
+    public Instant getUpdatedAt() {
+        return updatedAt;
+    }
+
+    public void setUpdatedAt(Instant updatedAt) {
+        this.updatedAt = updatedAt;
+    }
+
+    public Double getDistanceToPickupKm() {
+        return distanceToPickupKm;
+    }
+
+    public void setDistanceToPickupKm(Double distanceToPickupKm) {
+        this.distanceToPickupKm = distanceToPickupKm;
+    }
 
     public Long getId() {
         return id;

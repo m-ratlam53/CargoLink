@@ -8,7 +8,7 @@ Frontend: React 18 + React Router v6 + Axios + Tailwind CSS + Leaflet.js + OpenS
 ## Prerequisites
 
 - **Java 17+**
-- **Node.js 18+** and npm
+- **Node.js 20.19+ or 22.12+** and npm
 - **MySQL 8+**
 
 ## 1. Database Setup (MySQL)
@@ -25,7 +25,7 @@ Frontend: React 18 + React Router v6 + Axios + Tailwind CSS + Leaflet.js + OpenS
    - Create tables: `users`, `drivers`, `bookings`
    - Insert seed data: admin, 2 drivers, 2 customers, and 5 sample bookings
 
-2. If your MySQL username/password differ from `root` / `root`, update them in `backend/src/main/resources/application.properties`.
+2. Copy `backend/.env.example` to `backend/.env`, then set `DB_USERNAME`, `DB_PASSWORD` and `JWT_SECRET` (at least 32 characters). The backend will not start without them. `.env` is git-ignored, so never commit it.
 
 ## 2. Backend Setup (Spring Boot)
 
@@ -49,13 +49,14 @@ Frontend: React 18 + React Router v6 + Axios + Tailwind CSS + Leaflet.js + OpenS
 - **BCrypt** password hashing.
 - **Haversine formula** to compute distance between pickup and drop coordinates.
 - **Pricing formula**:  
-  `price = 100 + (distanceKm * 10) + (weightKg * 2)`
+  `price = 50 + (distanceKm * 12) + (weightKg * 1.5)`, with a minimum of ₹100. Shared bookings get 20% off (see `PricingUtil.java`).
 - **Vehicle recommendation**:
   - `weight <= 50` → BIKE
   - `weight <= 500` → MINI_TRUCK
   - `weight > 500` → PICKUP_TRUCK
 - **Shared booking matching**:
-  - For `booking_type = SHARED`, new bookings are matched with nearby open shared bookings (within ~2 km) and prices are split equally using a shared group id.
+  - Shared bookings on a similar route (pickup and drop both within ~2 km) join one group of up to 500 kg in total.
+  - Matching never changes a price. A driver who accepts one booking takes the whole group.
 
 ### Key REST APIs
 
@@ -64,11 +65,15 @@ Frontend: React 18 + React Router v6 + Axios + Tailwind CSS + Leaflet.js + OpenS
   - `POST /api/auth/login`
 - **Customer**
   - `POST /api/bookings/create`
+  - `POST /api/bookings/estimate`
   - `GET /api/bookings/my`
-  - `GET /api/bookings/{id}/track`
+  - `GET /api/bookings/{id}/track` (also for the assigned driver)
 - **Driver**
+  - `GET /api/driver/profile`
+  - `PUT /api/driver/availability?available=true|false`
   - `GET /api/driver/bookings/available`
   - `GET /api/driver/bookings/my-active`
+  - `GET /api/driver/bookings/my-all`
   - `PUT /api/driver/bookings/{id}/accept`
   - `PUT /api/driver/bookings/{id}/status?status=IN_TRANSIT|DELIVERED`
 - **Admin**
@@ -108,7 +113,7 @@ Frontend: React 18 + React Router v6 + Axios + Tailwind CSS + Leaflet.js + OpenS
   - Password: `admin123`
   - Role: `ADMIN`
 
-- **Drivers**
+- **Drivers** 
   - Driver 1
     - Email: `driver1@cargolink.com`
     - Password: `admin123`
@@ -142,30 +147,31 @@ Frontend: React 18 + React Router v6 + Axios + Tailwind CSS + Leaflet.js + OpenS
 - **Booking Form (`/book`, CUSTOMER only)**
   - Map-based pickup & drop selection using **Leaflet + OpenStreetMap**.
   - Goods type, weight (kg), booking type (Full or Shared).
-  - On submit, calls `POST /api/bookings/create`, shows price + distance summary, then redirects to **My Bookings**.
+  - On submit, calls `POST /api/bookings/create`, shows the price before confirming, then redirects to **My Bookings**.
 - **My Bookings (`/my-bookings`, CUSTOMER only)**
   - List of bookings with status badges and prices.
   - Click any booking to open **Tracking**.
 - **Tracking (`/track/:id`, CUSTOMER only)**
   - Shows booking details, driver info (if assigned), and shared group info.
-  - Visual **StatusTimeline**: Booked → Matched → Driver Assigned → In Transit → Delivered.
+  - Visual **StatusTimeline**: Booked → Load matching (shared only) → Driver Assigned → In Transit → Delivered.
 - **Driver Dashboard (`/driver`, DRIVER only)**
-  - Available bookings list with **Accept** action.
-  - My active bookings list with **Mark In Transit** and **Mark Delivered** actions.
+  - Availability switch, and a list of loads that fit the vehicle with an **Accept** action.
+  - My active bookings list with **Start trip** and **Mark Delivered** actions.
 - **Admin Dashboard (`/admin`, ADMIN only)**
   - Stat cards: total bookings, users, drivers, revenue, active bookings.
   - Tabs: Bookings | Users | Drivers with tables.
 
 ## 6. CORS & API Base URL
 
-- Backend CORS allows requests from `http://localhost:5173`.
-- All Axios calls use base URL `http://localhost:8080`.
+- Backend CORS allows `http://localhost:5173` and `http://127.0.0.1:5173`. Set `CORS_ALLOWED_ORIGINS` in `backend/.env` (comma-separated) to change this.
+- In development, API calls go to `http://localhost:8080`. For a production build, set `VITE_API_URL` to the backend address.
 - JWT is sent in the `Authorization: Bearer <token>` header for all protected requests.
 - Password hashes are never returned in API responses.
 
 ## 7. Notes & Customization
 
-- If you change MySQL credentials or DB name, update:
+- If you change MySQL credentials, update `backend/.env`.
+- If you change the DB name, update:
   - `backend/src/main/resources/application.properties`
   - `schema.sql` (optional, for database name).
 - To reset data, re-run `schema.sql` against MySQL.

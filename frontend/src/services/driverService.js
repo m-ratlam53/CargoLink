@@ -2,7 +2,7 @@ import api from './api';
 
 export const getAvailableBookings = async (latitude, longitude) => {
   const params = {};
-  if (latitude !== null && longitude !== null) {
+  if (latitude != null && longitude != null) {
     params.latitude = latitude;
     params.longitude = longitude;
   }
@@ -32,3 +32,14 @@ export const updateBookingStatus = async (id, status) => {
   return data;
 };
 
+export const getDriverProfile = async () => {
+  const { data } = await api.get('/api/driver/profile');
+  return data;
+};
+
+export const setAvailability = async (available) => {
+  const { data } = await api.put('/api/driver/availability', null, {
+    params: { available }
+  });
+  return data;
+};

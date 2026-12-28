@@ -8,14 +8,19 @@ import com.cargolink.user.Role;
 import com.cargolink.user.User;
 import com.cargolink.user.UserRepository;
 import com.cargolink.util.HaversineUtil;
-import java.math.BigDecimal;
+import com.cargolink.util.PricingUtil;
 import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
+import java.math.BigDecimal;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 @Service
@@ -29,153 +34,154 @@ public class DriverService {
         this.userRepository = userRepository;
     }
 
-    public List<BookingResponse> getAvailableBookings(Double driverLat, Double driverLng) {
-        User currentUser = getCurrentUser();
-        if (currentUser.getRole() != Role.DRIVER) {
-            throw new IllegalStateException("Only drivers can view available bookings");
-        }
-
-        Driver driverProfile = currentUser.getDriver();
-        if (driverProfile == null) {
-            throw new IllegalStateException("Driver profile not found for current user");
-        }
-
-        Integer driverCapacity = driverProfile.getCapacityKg();
-
-        List<Booking> bookings = bookingRepository.findAll().stream()
-                .filter(b -> (b.getStatus() == BookingStatus.BOOKED || b.getStatus() == BookingStatus.MATCHED)
-                        && b.getDriver() == null
-                        && b.getWeightKg() <= driverCapacity) // Capacity filtering
-                .collect(Collectors.toList());
-        List<BookingResponse> responses = bookings.stream()
-                .map(booking -> {
-                    BookingResponse response = toResponse(booking);
-                    if (driverLat != null && driverLng != null) {
-                        double distance = HaversineUtil.distanceKm(
-                                driverLat, driverLng,
-                                booking.getPickupLat(), booking.getPickupLng());
-                        response.setDistanceKm(distance);
-                    }
-                    return response;
-                })
-                .collect(Collectors.toList());
-
-        if (driverLat != null && driverLng != null) {
-            responses.sort((b1, b2) -> Double.compare(b1.getDistanceKm(), b2.getDistanceKm()));
-        }
-        return responses;
-    }
-
-    public List<BookingResponse> getMyActiveBookings() {
-        User driver = getCurrentUser();
-        if (driver.getRole() != Role.DRIVER) {
-            throw new IllegalStateException("Only drivers can view their active bookings");
-        }
-
-        List<Booking> bookings = bookingRepository.findByDriver(driver, Sort.by(Sort.Direction.DESC, "createdAt")).stream()
-                .filter(b -> b.getStatus() == BookingStatus.DRIVER_ASSIGNED
-                        || b.getStatus() == BookingStatus.IN_TRANSIT)
-                .collect(Collectors.toList());
-        return bookings.stream().map(this::toResponse).collect(Collectors.toList());
-    }
-
-    public List<BookingResponse> getMyAllBookings() {
-        User driver = getCurrentUser();
-        if (driver.getRole() != Role.DRIVER) {
-            throw new IllegalStateException("Only drivers can view their bookings");
-        }
-
-        List<Booking> bookings = bookingRepository.findByDriver(driver, Sort.by(Sort.Direction.DESC, "createdAt"));
-        return bookings.stream().map(this::toResponse).collect(Collectors.toList());
+    public DriverProfileResponse getProfile() {
+        return DriverProfileResponse.from(getDriverProfile(getCurrentDriver()));
     }
 
     @Transactional
+    public DriverProfileResponse setAvailability(boolean available) {
+        Driver profile = getDriverProfile(getCurrentDriver());
+        profile.setAvailable(available);
+        return DriverProfileResponse.from(profile);
+    }
+
+    /** Open bookings this driver can carry. A shared group is listed only if all of it fits. */
+    public List<BookingResponse> getAvailableBookings(Double driverLat, Double driverLng) {
+        Driver profile = getDriverProfile(getCurrentDriver());
+        if (!profile.isAvailable()) {
+            return List.of();
+        }
+
+        List<Booking> open = bookingRepository.findOpenBookings();
+        Map<String, Double> groupWeights = open.stream()
+                .filter(b -> b.getSharedGroupId() != null)
+                .collect(Collectors.groupingBy(Booking::getSharedGroupId,
+                        Collectors.summingDouble(Booking::getWeightKg)));
+
+        boolean hasLocation = driverLat != null && driverLng != null;
+        Comparator<BookingResponse> order = hasLocation
+                ? Comparator.comparing(BookingResponse::getDistanceToPickupKm)
+                : Comparator.comparing(BookingResponse::getCreatedAt).reversed();
+
+        return open.stream()
+                .filter(b -> groupWeights.getOrDefault(b.getSharedGroupId(), b.getWeightKg())
+                        <= profile.getCapacityKg())
+                .map(b -> {
+                    BookingResponse response = BookingResponse.from(b);
+                    if (hasLocation) {
+                        response.setDistanceToPickupKm(HaversineUtil.distanceKm(
+                                driverLat, driverLng, b.getPickupLat(), b.getPickupLng()));
+                    }
+                    return response;
+                })
+                .sorted(order)
+                .collect(Collectors.toList());
+    }
+
+    public List<BookingResponse> getMyActiveBookings() {
+        return getMyAllBookings().stream()
+                .filter(b -> b.getStatus() == BookingStatus.DRIVER_ASSIGNED
+                        || b.getStatus() == BookingStatus.IN_TRANSIT)
+                .collect(Collectors.toList());
+    }
+
+    public List<BookingResponse> getMyAllBookings() {
+        User driver = getCurrentDriver();
+        return bookingRepository.findByDriver(driver, Sort.by(Sort.Direction.DESC, "createdAt")).stream()
+                .map(this::toDriverResponse)
+                .collect(Collectors.toList());
+    }
+
+    /** Accepts a booking. For a shared booking the driver takes the whole group. */
+    @Transactional
     public BookingResponse acceptBooking(Long bookingId) {
-        User driver = getCurrentUser();
-        if (driver.getRole() != Role.DRIVER) {
-            throw new IllegalStateException("Only drivers can accept bookings");
+        User driver = getCurrentDriver();
+        Driver profile = getDriverProfile(driver);
+        if (!profile.isAvailable()) {
+            throw new IllegalStateException("Set yourself as available before accepting bookings");
         }
 
-        Booking booking = bookingRepository.findById(bookingId)
-                .orElseThrow(() -> new IllegalArgumentException("Booking not found"));
+        List<Booking> load = bookingRepository.findSharedGroupId(bookingId)
+                .filter(groupId -> !groupId.isBlank())
+                .map(bookingRepository::findGroupForUpdate)
+                .orElseGet(() -> List.of(findForUpdate(bookingId)));
 
-        if (booking.getDriver() != null) {
-            throw new IllegalStateException("Booking already has a driver assigned");
+        Booking requested = load.stream()
+                .filter(b -> b.getId().equals(bookingId))
+                .findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking not found"));
+        if (!requested.isOpen()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Booking is no longer available");
         }
 
-        booking.setDriver(driver);
-        booking.setStatus(BookingStatus.DRIVER_ASSIGNED);
+        List<Booking> open = load.stream().filter(Booking::isOpen).toList();
+        double totalWeight = open.stream().mapToDouble(Booking::getWeightKg).sum();
+        if (totalWeight > profile.getCapacityKg()) {
+            throw new IllegalStateException("Booking weight exceeds your vehicle capacity");
+        }
 
-        Booking saved = bookingRepository.save(booking);
-        return toResponse(saved);
+        for (Booking b : open) {
+            b.setDriver(driver);
+            b.setStatus(BookingStatus.DRIVER_ASSIGNED);
+        }
+        bookingRepository.saveAll(open);
+        return toDriverResponse(requested);
     }
 
     @Transactional
     public BookingResponse updateStatus(Long bookingId, BookingStatus status) {
-        User driver = getCurrentUser();
-        if (driver.getRole() != Role.DRIVER) {
-            throw new IllegalStateException("Only drivers can update booking status");
-        }
-
-        Booking booking = bookingRepository.findById(bookingId)
-                .orElseThrow(() -> new IllegalArgumentException("Booking not found"));
+        User driver = getCurrentDriver();
+        Booking booking = findForUpdate(bookingId);
 
         if (booking.getDriver() == null || !booking.getDriver().getId().equals(driver.getId())) {
             throw new IllegalStateException("You are not assigned to this booking");
         }
 
-        if (status != BookingStatus.IN_TRANSIT && status != BookingStatus.DELIVERED) {
-            throw new IllegalArgumentException("Invalid status transition");
+        // Only DRIVER_ASSIGNED -> IN_TRANSIT -> DELIVERED is allowed
+        BookingStatus current = booking.getStatus();
+        boolean validTransition =
+                (current == BookingStatus.DRIVER_ASSIGNED && status == BookingStatus.IN_TRANSIT)
+                        || (current == BookingStatus.IN_TRANSIT && status == BookingStatus.DELIVERED);
+        if (!validTransition) {
+            throw new IllegalArgumentException("Cannot change status from " + current + " to " + status);
         }
 
         booking.setStatus(status);
 
         if (status == BookingStatus.DELIVERED) {
-            BigDecimal totalAmount = booking.getPrice();
-            BigDecimal adminCommission = totalAmount.multiply(BigDecimal.valueOf(0.10));
-            BigDecimal driverEarning = totalAmount.multiply(BigDecimal.valueOf(0.90));
-
-            booking.setAdminCommission(adminCommission);
-            booking.setDriverEarning(driverEarning);
+            BigDecimal commission = PricingUtil.commission(booking.getPrice());
+            booking.setAdminCommission(commission);
+            booking.setDriverEarning(booking.getPrice().subtract(commission));
         }
-        Booking saved = bookingRepository.save(booking);
-        return toResponse(saved);
+        return toDriverResponse(bookingRepository.save(booking));
     }
 
-    private BookingResponse toResponse(Booking booking) {
-        BookingResponse resp = new BookingResponse();
-        resp.setId(booking.getId());
-        resp.setPickupAddress(booking.getPickupAddress());
-        resp.setDropAddress(booking.getDropAddress());
-        resp.setPickupLat(booking.getPickupLat());
-        resp.setPickupLng(booking.getPickupLng());
-        resp.setDropLat(booking.getDropLat());
-        resp.setDropLng(booking.getDropLng());
-        resp.setGoodsType(booking.getGoodsType());
-        resp.setWeightKg(booking.getWeightKg());
-        resp.setDistanceKm(booking.getDistanceKm());
-        resp.setPrice(booking.getPrice());
-        resp.setVehicleType(booking.getVehicleType());
-        resp.setBookingType(booking.getBookingType());
-        resp.setStatus(booking.getStatus());
-        resp.setSharedGroupId(booking.getSharedGroupId());
+    private Booking findForUpdate(Long bookingId) {
+        return bookingRepository.findByIdForUpdate(bookingId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking not found"));
+    }
+
+    private BookingResponse toDriverResponse(Booking booking) {
+        BookingResponse resp = BookingResponse.from(booking);
         resp.setAdminCommission(booking.getAdminCommission());
         resp.setDriverEarning(booking.getDriverEarning());
-        resp.setCustomerName(booking.getUser().getName());
-        resp.setDriverName(booking.getDriver() != null ? booking.getDriver().getName() : null);
-        if (booking.getDriver() != null) {
-            resp.setCustomerPhone(booking.getUser().getPhone());
-            resp.setDriverPhone(booking.getDriver().getPhone());
-        }
-        resp.setCreatedAt(booking.getCreatedAt());
         return resp;
     }
 
-    private User getCurrentUser() {
+    private Driver getDriverProfile(User user) {
+        if (user.getDriver() == null) {
+            throw new IllegalStateException("Driver profile not found for current user");
+        }
+        return user.getDriver();
+    }
+
+    private User getCurrentDriver() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        String email = auth.getName();
-        return userRepository.findByEmail(email)
+        User user = userRepository.findByEmail(auth.getName())
                 .orElseThrow(() -> new IllegalStateException("User not found"));
+        if (user.getRole() != Role.DRIVER) {
+            throw new IllegalStateException("Only drivers can do this");
+        }
+        return user;
     }
 }
-

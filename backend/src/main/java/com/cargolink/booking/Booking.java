@@ -2,6 +2,7 @@ package com.cargolink.booking;
 
 import com.cargolink.driver.VehicleType;
 import com.cargolink.user.User;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 
 import java.math.BigDecimal;
@@ -90,6 +91,13 @@ public class Booking {
     @PreUpdate
     public void onUpdate() {
         this.updatedAt = Instant.now();
+    }
+
+    /** True while a driver can still accept this booking. */
+    @Transient
+    @JsonIgnore
+    public boolean isOpen() {
+        return driver == null && (status == BookingStatus.BOOKED || status == BookingStatus.MATCHED);
     }
 
     public Long getId() {

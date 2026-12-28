@@ -6,6 +6,8 @@ import com.cargolink.driver.Driver;
 
 import com.cargolink.driver.DriverRepository;
 
+import com.cargolink.driver.VehicleType;
+
 import com.cargolink.user.Role;
 
 import com.cargolink.user.User;
@@ -31,6 +33,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Locale;
 
 
 
@@ -122,7 +126,17 @@ public class AuthService {
 
     public void register(RegisterRequest request) {
 
-        if (userRepository.findByEmail(request.getEmail()).isPresent()) {
+        // Public sign-up must never create privileged accounts.
+
+        if (request.getRole() == Role.ADMIN) {
+
+            throw new IllegalArgumentException("Role must be CUSTOMER or DRIVER");
+
+        }
+
+        String email = request.getEmail().trim().toLowerCase(Locale.ROOT);
+
+        if (userRepository.findByEmail(email).isPresent()) {
 
             throw new IllegalArgumentException("Email already registered");
 
@@ -134,11 +148,17 @@ public class AuthService {
 
 
 
+        if (userRepository.existsByPhone(phone)) {
+
+            throw new IllegalArgumentException("Mobile number already registered");
+
+        }
+
         User user = new User();
 
-        user.setName(request.getName());
+        user.setName(request.getName().trim());
 
-        user.setEmail(request.getEmail());
+        user.setEmail(email);
 
         user.setPassword(passwordEncoder.encode(request.getPassword()));
 
@@ -161,6 +181,8 @@ public class AuthService {
                 throw new IllegalArgumentException("Vehicle type and capacity are required for drivers");
 
             }
+
+            validateVehicleCapacity(request.getVehicleType(), request.getCapacityKg());
 
             Driver driver = new Driver();
 
@@ -207,6 +229,50 @@ public class AuthService {
         String token = jwtUtil.generateToken(userDetails, user.getRole().name(), user.getName());
 
         return new AuthResponse(token, user.getRole().name(), user.getName());
+
+    }
+
+    private void validateVehicleCapacity(VehicleType type, Integer capacity) {
+
+        if (capacity == null || capacity <= 0) {
+
+            throw new IllegalArgumentException("Capacity must be a positive number");
+
+        }
+
+        switch (type) {
+
+            case BIKE:
+
+                if (capacity > 50) {
+
+                    throw new IllegalArgumentException("Bike capacity cannot exceed 50kg");
+
+                }
+
+                break;
+
+            case MINI_TRUCK:
+
+                if (capacity < 51 || capacity > 500) {
+
+                    throw new IllegalArgumentException("Mini Truck capacity must be between 51kg and 500kg");
+
+                }
+
+                break;
+
+            case PICKUP_TRUCK:
+
+                if (capacity < 500) {
+
+                    throw new IllegalArgumentException("Pickup Truck capacity must be at least 500kg");
+
+                }
+
+                break;
+
+        }
 
     }
 

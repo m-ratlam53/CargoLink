@@ -4,25 +4,28 @@ DROP DATABASE IF EXISTS cargolink;
 CREATE DATABASE cargolink CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE cargolink;
 
+-- The backend stores times in UTC, so column defaults use UTC too
+
 -- Users table
 CREATE TABLE users (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
     name VARCHAR(100) NOT NULL,
     email VARCHAR(150) NOT NULL UNIQUE,
-    phone VARCHAR(20) NULL,
+    phone VARCHAR(20) NULL UNIQUE,
     phone_verified BOOLEAN NOT NULL DEFAULT FALSE,
     password VARCHAR(255) NOT NULL,
     role ENUM('CUSTOMER', 'DRIVER', 'ADMIN') NOT NULL,
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMP NOT NULL DEFAULT (UTC_TIMESTAMP())
 );
 
 -- Drivers table
 CREATE TABLE drivers (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    user_id BIGINT NOT NULL,
+    user_id BIGINT NOT NULL UNIQUE,
     vehicle_type ENUM('BIKE', 'MINI_TRUCK', 'PICKUP_TRUCK') NOT NULL,
     capacity_kg INT NOT NULL,
     is_available BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP NULL DEFAULT (UTC_TIMESTAMP()),
     CONSTRAINT fk_drivers_user FOREIGN KEY (user_id) REFERENCES users(id)
 );
 
@@ -38,15 +41,17 @@ CREATE TABLE bookings (
     drop_lng DOUBLE NOT NULL,
     drop_address VARCHAR(255) NOT NULL,
     goods_type ENUM('ELECTRONICS', 'FURNITURE', 'FOOD', 'DOCUMENTS', 'OTHER') NOT NULL,
-    weight_kg INT NOT NULL,
+    weight_kg DOUBLE NOT NULL,
     distance_km DOUBLE NOT NULL,
     price DECIMAL(10,2) NOT NULL,
     vehicle_type ENUM('BIKE', 'MINI_TRUCK', 'PICKUP_TRUCK') NOT NULL,
     booking_type ENUM('FULL', 'SHARED') NOT NULL,
     status ENUM('BOOKED', 'MATCHED', 'DRIVER_ASSIGNED', 'IN_TRANSIT', 'DELIVERED') NOT NULL,
     shared_group_id VARCHAR(50) NULL,
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    admin_commission DECIMAL(10,2) NULL,
+    driver_earning DECIMAL(10,2) NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT (UTC_TIMESTAMP()),
+    updated_at TIMESTAMP NULL DEFAULT (UTC_TIMESTAMP()),
     CONSTRAINT fk_bookings_user FOREIGN KEY (user_id) REFERENCES users(id),
     CONSTRAINT fk_bookings_driver FOREIGN KEY (driver_id) REFERENCES users(id),
     INDEX idx_bookings_user (user_id),
@@ -87,32 +92,32 @@ INSERT INTO bookings (
 ((SELECT id FROM users WHERE email = 'customer1@cargolink.com'), NULL,
  18.5204, 73.8567, 'Shivaji Nagar, Pune',
  18.5314, 73.8440, 'FC Road, Pune',
- 'DOCUMENTS', 5, 3.0, 100 + (3.0 * 10) + (5 * 2), 'BIKE', 'FULL', 'BOOKED', NULL),
+ 'DOCUMENTS', 5, 3.0, GREATEST(100, 50 + (3.0 * 12) + (5 * 1.5)), 'BIKE', 'FULL', 'BOOKED', NULL),
 
--- 2. MATCHED, SHARED (no driver yet)
+-- 2. BOOKED, SHARED (waiting for a match, 20% shared discount)
 ((SELECT id FROM users WHERE email = 'customer1@cargolink.com'), NULL,
  18.5204, 73.8567, 'Shivaji Nagar, Pune',
  18.5912, 73.7408, 'Hinjawadi, Pune',
- 'ELECTRONICS', 20, 14.2, 100 + (14.2 * 10) + (20 * 2), 'BIKE', 'SHARED', 'MATCHED', 'SHARE1234'),
+ 'ELECTRONICS', 20, 14.2, 0.8 * GREATEST(100, 50 + (14.2 * 12) + (20 * 1.5)), 'BIKE', 'SHARED', 'BOOKED', 'SHARE1234'),
 
--- 3. DRIVER_ASSIGNED
+-- 3. DRIVER_ASSIGNED (driver2: 80 kg is too heavy for driver1's bike)
 ((SELECT id FROM users WHERE email = 'customer2@cargolink.com'),
- (SELECT id FROM users WHERE email = 'driver1@cargolink.com'),
+ (SELECT id FROM users WHERE email = 'driver2@cargolink.com'),
  18.5080, 73.8280, 'Kothrud, Pune',
  18.5204, 73.8567, 'Shivaji Nagar, Pune',
- 'FURNITURE', 80, 6.0, 100 + (6.0 * 10) + (80 * 2), 'MINI_TRUCK', 'FULL', 'DRIVER_ASSIGNED', NULL),
+ 'FURNITURE', 80, 6.0, GREATEST(100, 50 + (6.0 * 12) + (80 * 1.5)), 'MINI_TRUCK', 'FULL', 'DRIVER_ASSIGNED', NULL),
 
 -- 4. IN_TRANSIT
 ((SELECT id FROM users WHERE email = 'customer1@cargolink.com'),
  (SELECT id FROM users WHERE email = 'driver2@cargolink.com'),
  18.5204, 73.8567, 'Shivaji Nagar, Pune',
  18.4940, 73.8194, 'Baner, Pune',
- 'ELECTRONICS', 40, 8.0, 100 + (8.0 * 10) + (40 * 2), 'MINI_TRUCK', 'FULL', 'IN_TRANSIT', NULL),
+ 'ELECTRONICS', 40, 8.0, GREATEST(100, 50 + (8.0 * 12) + (40 * 1.5)), 'MINI_TRUCK', 'FULL', 'IN_TRANSIT', NULL),
 
 -- 5. DELIVERED
 ((SELECT id FROM users WHERE email = 'customer2@cargolink.com'),
  (SELECT id FROM users WHERE email = 'driver2@cargolink.com'),
  18.5204, 73.8567, 'Shivaji Nagar, Pune',
  18.4637, 73.8681, 'Magarpatta, Pune',
- 'DOCUMENTS', 10, 10.0, 100 + (10.0 * 10) + (10 * 2), 'BIKE', 'FULL', 'DELIVERED', NULL);
+ 'DOCUMENTS', 10, 10.0, GREATEST(100, 50 + (10.0 * 12) + (10 * 1.5)), 'BIKE', 'FULL', 'DELIVERED', NULL);
 

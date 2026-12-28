@@ -2,14 +2,14 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 
 const CargoLogo = ({ to = '/', subtitle, className = '', size = 'md' }) => {
-  const titleSize = size === 'lg' ? 'text-2xl' : size === 'sm' ? 'text-lg' : 'text-xl';
+  const titleSize = size === 'lg' ? 'text-3xl' : 'text-xl';
   return (
     <Link to={to} className={`inline-block no-underline ${className}`}>
       <span className={`font-display font-semibold tracking-tight ${titleSize}`}>
-        <span className="text-navy">Cargo</span>
-        <span className="text-brand">Link</span>
+        <span className="text-navy dark:text-white">Cargo</span>
+        <span className="text-brand dark:text-brand-muted">Link</span>
       </span>
-      {subtitle && <div className="text-[10px] font-medium uppercase tracking-widest text-stone-500">{subtitle}</div>}
+      {subtitle && <div className="eyebrow">{subtitle}</div>}
     </Link>
   );
 };

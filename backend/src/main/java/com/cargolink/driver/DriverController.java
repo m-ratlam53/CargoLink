@@ -18,6 +18,18 @@ public class DriverController {
         this.driverService = driverService;
     }
 
+    @GetMapping("/profile")
+    @PreAuthorize("hasRole('DRIVER')")
+    public ResponseEntity<DriverProfileResponse> getProfile() {
+        return ResponseEntity.ok(driverService.getProfile());
+    }
+
+    @PutMapping("/availability")
+    @PreAuthorize("hasRole('DRIVER')")
+    public ResponseEntity<DriverProfileResponse> setAvailability(@RequestParam boolean available) {
+        return ResponseEntity.ok(driverService.setAvailability(available));
+    }
+
     @GetMapping("/bookings/available")
     @PreAuthorize("hasRole('DRIVER')")
     public ResponseEntity<List<BookingResponse>> getAvailableBookings(
