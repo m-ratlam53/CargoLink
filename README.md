@@ -2,7 +2,7 @@
 
 CargoLink is a full-stack web application for booking local goods transport within a city, with support for **shared bookings**, **dynamic pricing**, **vehicle recommendation**, and **role-based dashboards** for **Customer**, **Driver**, and **Admin**.
 
-Backend: Spring Boot 3 (Java) + Spring Security + JWT + Spring Data JPA + MySQL 8  
+Backend: Spring Boot 4 (Java) + Spring Security + JWT + Spring Data JPA + MySQL 8  
 Frontend: React 18 + React Router v6 + Axios + Tailwind CSS + Leaflet.js + OpenStreetMap
 
 ## Prerequisites
