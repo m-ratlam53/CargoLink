@@ -108,10 +108,7 @@ Frontend: React 18 + React Router v6 + Axios + Tailwind CSS + Leaflet.js + OpenS
 
 > All default passwords below are `admin123` (BCrypt-hashed in the database).
 
-- **Admin**
-  - Email: `admin@cargolink.com`
-  - Password: `admin123`
-  - Role: `ADMIN`
+
 
 - **Drivers** 
   - Driver 1
